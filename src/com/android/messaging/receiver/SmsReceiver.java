@@ -179,6 +179,11 @@ public final class SmsReceiver extends BroadcastReceiver {
     private static final String EXTRA_SUB_ID = "subscription";
 
     public static void deliverSmsIntent(final Context context, final Intent intent) {
+        deliverSmsIntent(context, intent, false /* runInline */);
+    }
+
+    public static void deliverSmsIntent(final Context context, final Intent intent,
+            final boolean runInline) {
         final android.telephony.SmsMessage[] messages = getMessagesFromIntent(intent);
 
         // Check messages for validity
@@ -192,7 +197,7 @@ public final class SmsReceiver extends BroadcastReceiver {
         // Always convert negative subIds into -1
         int subId = PhoneUtils.getDefault().getEffectiveIncomingSubIdFromSystem(
                 intent, EXTRA_SUB_ID);
-        deliverSmsMessages(context, subId, errorCode, messages);
+        deliverSmsMessages(context, subId, errorCode, messages, runInline);
         if (MmsUtils.isDumpSmsEnabled()) {
             final String format = intent.getStringExtra("format");
             DebugUtils.dumpSms(messages[0].getTimestampMillis(), messages, format);
@@ -201,6 +206,12 @@ public final class SmsReceiver extends BroadcastReceiver {
 
     public static void deliverSmsMessages(final Context context, final int subId,
             final int errorCode, final android.telephony.SmsMessage[] messages) {
+        deliverSmsMessages(context, subId, errorCode, messages, false /* runInline */);
+    }
+
+    public static void deliverSmsMessages(final Context context, final int subId,
+            final int errorCode, final android.telephony.SmsMessage[] messages,
+            final boolean runInline) {
         final ContentValues messageValues =
                 MmsUtils.parseReceivedSmsMessage(context, messages, errorCode);
 
@@ -223,7 +234,17 @@ public final class SmsReceiver extends BroadcastReceiver {
             Factory.get().getUIIntents().launchClassZeroActivity(context, messageValues);
         } else {
             final ReceiveSmsMessageAction action = new ReceiveSmsMessageAction(messageValues);
-            action.start();
+            if (runInline) {
+                // Bypass ActionServiceImpl (a JobIntentService whose JobScheduler-backed work can
+                // be deferred for many seconds when the messaging app is in the cached state -
+                // the common case in HSUM where the user is rarely in Messaging at the moment a
+                // text arrives). Run the receive work directly on the caller's background thread
+                // so the new-message notification is posted while the SMS_DELIVER wakelock is
+                // still held.
+                action.executeActionInline();
+            } else {
+                action.start();
+            }
         }
     }
 

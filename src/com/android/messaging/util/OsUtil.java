@@ -151,6 +151,14 @@ public class OsUtil {
                 if (userManager != null) {
                     final long userSerialNumber = userManager.getSerialNumberForUser(uh);
                     isSecondaryUser = (0 != userSerialNumber);
+                    // On HSUM/Automotive the system user has no UI and the foreground human user
+                    // is always a "secondary" user. Treating it as secondary here would route
+                    // every incoming SMS through postNewMessageSecondaryUserNotification() and
+                    // skip the actual storage path, leaving the inbox empty. The foreground user
+                    // is the only real user, so don't mark it secondary in HSUM.
+                    if (isSecondaryUser && userManager.isHeadlessSystemUserMode()) {
+                        isSecondaryUser = false;
+                    }
                 }
             }
             sIsSecondaryUser = isSecondaryUser;

@@ -152,6 +152,26 @@ public abstract class Action implements Parcelable {
     }
 
     /**
+     * Execute the action's main logic synchronously on the calling thread, bypassing
+     * ActionServiceImpl's JobIntentService queue. Intended for callers (e.g. BroadcastReceivers
+     * holding a wakelock) that must guarantee the work runs immediately, since on Android O+
+     * JobScheduler can defer JobIntentService work for many seconds when the app is cached.
+     * Background workers requested via {@link #requestBackgroundWork} are still dispatched.
+     */
+    public final Object executeActionInline() {
+        markStart();
+        markBeginExecute();
+        Object result = null;
+        try {
+            result = executeAction();
+        } finally {
+            markEndExecute(result);
+            sendBackgroundActions(DataModel.get().getBackgroundWorkerForActionService());
+        }
+        return result;
+    }
+
+    /**
      * Queue an action for delayed processing by the ActionService via the factory helper
      */
     public void schedule(final int requestCode, final long delayMs) {
